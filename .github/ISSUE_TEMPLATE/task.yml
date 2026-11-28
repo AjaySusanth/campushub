@@ -1,0 +1,31 @@
+
+name: Engineering Task
+description: Track technical or maintenance work
+title: "[Task]: "
+labels: ["task"]
+body:
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective
+      description: What needs to be done?
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What work is included?
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Completion Criteria
+      placeholder: |
+        - [ ] Task completed.
+        - [ ] Relevant tests pass.
+    validations:
+      required: true
