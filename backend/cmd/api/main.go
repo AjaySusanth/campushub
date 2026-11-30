@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/AjaySusanth/campushub/backend/internal/config"
+	"github.com/AjaySusanth/campushub/backend/internal/database"
 	"github.com/AjaySusanth/campushub/backend/internal/server"
 	"log"
 	"net"
@@ -14,15 +16,24 @@ import (
 )
 
 func main() {
-	cfg := server.Config{
-		Port:              8080,
-		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		ReadHeaderTimeout: 2 * time.Second,
-	}
 
-	srv := server.NewServer(cfg)
+	cfg := config.Load()
+	dbPool, err := database.New(cfg.DB)
+	if err != nil {
+		log.Fatalf("Failed to initialize database: %v", err)
+	}
+	defer func() {
+		log.Println("Closing database connection pool...")
+		dbPool.Close()
+	}()
+	log.Println("Database connection pool established")
+
+	if err := database.RunMigrations(cfg.DB.DSN(), cfg.DB.MigrationsPath); err != nil {
+		log.Fatalf("Failed to apply database migrations: %v", err)
+	}
+	log.Println("Database migrations applied successfully")
+
+	srv := server.NewServer(cfg.Server, dbPool)
 
 	listener, err := net.Listen("tcp", srv.Addr)
 	if err != nil {

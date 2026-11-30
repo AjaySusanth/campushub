@@ -3,21 +3,15 @@ package server
 import (
 	"fmt"
 	"net/http"
-	"time"
+
+	"github.com/AjaySusanth/campushub/backend/internal/config"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-type Config struct {
-	Port              int
-	ReadTimeout       time.Duration
-	WriteTimeout      time.Duration
-	IdleTimeout       time.Duration
-	ReadHeaderTimeout time.Duration
-}
-
-func NewServer(cfg Config) *http.Server {
+func NewServer(cfg config.ServerConfig, db *pgxpool.Pool) *http.Server {
 	return &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           RegisterRoutes(),
+		Handler:           RegisterRoutes(db),
 		ReadTimeout:       cfg.ReadTimeout,
 		WriteTimeout:      cfg.WriteTimeout,
 		IdleTimeout:       cfg.IdleTimeout,

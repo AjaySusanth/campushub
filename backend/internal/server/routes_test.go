@@ -8,7 +8,7 @@ import (
 )
 
 func TestRegisterRoutes(t *testing.T) {
-	router := RegisterRoutes()
+	router := RegisterRoutes(nil)
 	tests := []struct {
 		name           string
 		method         string

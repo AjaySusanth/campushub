@@ -10,7 +10,8 @@ import (
 func TestHealthHandler(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	rr := httptest.NewRecorder()
-	HealthHandler(rr, req)
+	handler := HealthHandler(nil)
+	handler(rr, req)
 	if rr.Code != http.StatusOK {
 		t.Errorf("expected status %d, got %d", http.StatusOK, rr.Code)
 	}
