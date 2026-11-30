@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/AjaySusanth/campushub/backend/internal/server"
 	"log"
 	"net"
 	"net/http"
@@ -10,15 +11,15 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-	"github.com/AjaySusanth/campushub/backend/internal/server"
 )
 
 func main() {
 	cfg := server.Config{
-		Port:         8080,
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  120 * time.Second,
+		Port:              8080,
+		ReadTimeout:       5 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		ReadHeaderTimeout: 2 * time.Second,
 	}
 
 	srv := server.NewServer(cfg)
@@ -34,27 +35,26 @@ func main() {
 		serverErrors <- srv.Serve(listener)
 	}()
 
-	ctx,stop := signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-
 	select {
-		case err := <-serverErrors:
-			if !errors.Is(err, http.ErrServerClosed) {
-				log.Fatalf("Server unexpected error: %v", err)
+	case err := <-serverErrors:
+		if !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Server unexpected error: %v", err)
+		}
+	case <-ctx.Done():
+		stop()
+		log.Println("Shutting down server gracefully (press Ctrl+C again to force)...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("Graceful shutdown failed: %v; forcing server close", err)
+			if closeErr := srv.Close(); closeErr != nil {
+				log.Printf("Error closing server forcefully: %v", closeErr)
 			}
-		case <-ctx.Done():
-			stop()
-			log.Println("Shutting down server gracefully (press Ctrl+C again to force)...")
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			
-			if err := srv.Shutdown(shutdownCtx); err != nil {
-				log.Printf("Graceful shutdown failed: %v; forcing server close", err)
-				if closeErr := srv.Close(); closeErr != nil {
-					log.Printf("Error closing server forcefully: %v", closeErr)
-				}
-			}
+		}
 	}
 	log.Println("Server stopped cleanly")
 }
