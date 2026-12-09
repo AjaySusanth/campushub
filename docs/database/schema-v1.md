@@ -219,11 +219,13 @@ Rules:
 |---|---|---|
 | id | UUID | PK |
 | user_id | UUID | Nullable FK → users |
+| registration_request_id | UUID | Nullable FK → student_registration_requests |
 | email | VARCHAR(255) | NOT NULL |
 | purpose | VARCHAR(30) | NOT NULL |
 | otp_hash | VARCHAR(255) | NOT NULL |
 | expires_at | TIMESTAMPTZ | NOT NULL |
 | verified_at | TIMESTAMPTZ | NULL |
+| invalidated_at | TIMESTAMPTZ | NULL |
 | attempts | SMALLINT | NOT NULL, DEFAULT 0 |
 | created_at | TIMESTAMPTZ | NOT NULL |
 
@@ -233,15 +235,24 @@ Allowed purposes:
 - `PASSWORD_RESET`
 - `EMAIL_CHANGE`
 
+Constraints & partial unique indexes:
+- `email = LOWER(BTRIM(email)) AND email <> ''`
+- `attempts BETWEEN 0 AND 5`; reaching five failed attempts explicitly sets `invalidated_at`.
+- `NOT (verified_at IS NOT NULL AND invalidated_at IS NOT NULL)`
+- `PASSWORD_RESET` and `EMAIL_CHANGE` require `user_id IS NOT NULL AND registration_request_id IS NULL`.
+- `PRIMARY_EMAIL_VERIFICATION` and `COLLEGE_EMAIL_VERIFICATION` require either (`user_id IS NULL AND registration_request_id IS NOT NULL`) or (`user_id IS NOT NULL AND registration_request_id IS NULL`).
+- Pre-registration OTP uniqueness: `UNIQUE(registration_request_id, purpose) WHERE registration_request_id IS NOT NULL AND verified_at IS NULL AND invalidated_at IS NULL`.
+- User-scoped OTP uniqueness: `UNIQUE(user_id, purpose) WHERE user_id IS NOT NULL AND verified_at IS NULL AND invalidated_at IS NULL`.
+
 Security rules:
 - Six-digit OTP.
 - Five-minute expiry.
-- Maximum five attempts.
+- Maximum five attempts (enforced atomically).
 - Sixty-second resend cooldown.
 - Single-use OTP.
-- Only the hash is stored.
-- Rate limiting by email and IP.
-- Older active OTPs for the same purpose and email are invalidated when a new OTP is issued.
+- Only the HMAC-SHA256 hash (using a server-side secret) is stored.
+- Rate limiting by email and IP; email-wide cooldown and rolling-window checks are serialized using PostgreSQL transaction-level advisory locks keyed by normalized email and purpose.
+- Older outstanding OTPs for the same scope (`registration_request_id` or `user_id`) and purpose (including expired ones) are invalidated when a replacement OTP is issued, without invalidating OTPs belonging to other registration requests.
 
 ### 1.14 `sessions`
 
@@ -266,6 +277,63 @@ Session rules:
 - Redis for active session lookups; PostgreSQL for durable session records.
 - Logout revokes the current session.
 - Password reset and account deactivation revoke all active sessions.
+
+### 1.15 `user_credentials`
+
+| Column | Type | Constraints |
+|---|---|---|
+| user_id | UUID | PK, FK → users |
+| password_hash | TEXT | NOT NULL |
+| password_updated_at | TIMESTAMPTZ | NOT NULL |
+| created_at | TIMESTAMPTZ | NOT NULL |
+| updated_at | TIMESTAMPTZ | NOT NULL |
+
+Rules:
+- Stores Argon2id PHC-encoded password hashes separately from `users`.
+- Plaintext passwords are never stored.
+- `ON DELETE RESTRICT` preserves account integrity.
+
+### 1.16 `student_registration_requests`
+
+| Column | Type | Constraints |
+|---|---|---|
+| id | UUID | PK |
+| token_hash | VARCHAR(255) | NOT NULL, UNIQUE |
+| college_id | UUID | FK → colleges, NOT NULL |
+| department_id | UUID | NOT NULL |
+| primary_email | VARCHAR(255) | NOT NULL |
+| college_email | VARCHAR(255) | NOT NULL |
+| student_id | VARCHAR(50) | NOT NULL |
+| full_name | VARCHAR(150) | NOT NULL |
+| phone_number | VARCHAR(20) | NOT NULL |
+| date_of_birth | DATE | NULL |
+| programme | VARCHAR(50) | NOT NULL |
+| admission_year | SMALLINT | NOT NULL |
+| expected_graduation_year | SMALLINT | NOT NULL |
+| section | VARCHAR(20) | NULL |
+| primary_verified_at | TIMESTAMPTZ | NULL |
+| college_verified_at | TIMESTAMPTZ | NULL |
+| expires_at | TIMESTAMPTZ | NOT NULL |
+| completed_at | TIMESTAMPTZ | NULL |
+| created_user_id | UUID | Nullable FK → users |
+| created_at | TIMESTAMPTZ | NOT NULL |
+| updated_at | TIMESTAMPTZ | NOT NULL |
+
+Foreign keys:
+- `college_id → colleges(id)` (`ON DELETE RESTRICT`)
+- `(department_id, college_id) → departments(id, college_id)` (`ON DELETE RESTRICT`)
+- `created_user_id → users(id)` (`ON DELETE RESTRICT`)
+
+Constraints & rules:
+- Only the hash of the cryptographically random opaque registration token is stored (`UNIQUE(token_hash)`).
+- `(primary_email)` and `(college_email)` are normalized lowercase and non-blank.
+- `admission_year <= expected_graduation_year`.
+- `college_verified_at IS NULL OR primary_verified_at IS NOT NULL` (enforces primary-before-college verification order).
+- `completed_at IS NULL OR (primary_verified_at IS NOT NULL AND college_verified_at IS NOT NULL)`.
+- `(completed_at IS NULL AND created_user_id IS NULL) OR (completed_at IS NOT NULL AND created_user_id IS NOT NULL)`.
+- Partial unique index `UNIQUE(created_user_id) WHERE created_user_id IS NOT NULL` ensures one user cannot link to multiple completed requests.
+- A database trigger validates on completion that `users.home_college_id` matches `student_registration_requests.college_id` without blocking future college transfers.
+- Twenty-four-hour expiry from initiation; expired uncompleted requests and their pre-registration `email_verifications` rows may be purged after a seven-day retention window (deleting child OTP records before parent requests). Completed registration requests are retained.
 
 ---
 

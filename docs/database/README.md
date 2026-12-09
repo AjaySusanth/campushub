@@ -19,6 +19,7 @@ We introduce tables and constraints only when their corresponding features are b
 | `000001_init_schema` | Applied | `"uuid-ossp"`, `"citext"` extensions | Installed by Database Foundation (Issue #3). |
 | `000002_create_institution_tables` | Applied | `colleges`, `departments` | Includes `LOWER(BTRIM(...))` functional unique indexes and `UNIQUE (id, college_id)` composite FK target. |
 | `000003_create_core_identity_tables` | Applied | `users`, `user_emails`, `user_profiles`, `student_profiles`, `faculty_profiles` | Includes composite FKs, `DEFERRABLE INITIALLY DEFERRED` transfer FKs, partial unique indexes, and deferred account-type/profile triggers. |
+| `000004_create_registration_and_verification` | Applied | `user_credentials`, `student_registration_requests`, `email_verifications` | Includes Argon2id credential storage, 24h pending registration requests with completion-time college trigger, and scoped OTP partial unique indexes. |
 
 ### Intentionally Deferred Section 1 Tables
 
@@ -26,7 +27,6 @@ The following tables from [`schema-v1.md`](schema-v1.md) are **not** migrated ye
 
 - `department_hod_assignments` (HOD assignment feature)
 - `system_roles`, `permissions`, `role_permissions`, `user_system_roles` (RBAC & authorization feature)
-- `email_verifications` (Email OTP verification & password recovery feature)
 - `sessions` (Login & refresh-token session management feature)
 
 ---
